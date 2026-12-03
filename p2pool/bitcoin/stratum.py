@@ -42,7 +42,7 @@ class StratumRPCMiningProvider(object):
         self._pending_send = reactor.callLater(delay, self._send_work)
 
     def _on_new_work(self):
-        self._schedule_send_work(0.0)
+        self._schedule_send_work(0.05)
 
     def _get_aligned_work(self):
         req_user = '' if self.username is None else self.username
@@ -61,8 +61,8 @@ class StratumRPCMiningProvider(object):
             eff_pseudo = max_pseudo_target
             try:
                 if _eff_w_hr > 0.0:
-                    # Target ~1 pseudoshare every 2.5s per worker for fast multi-core rigs, floored at min_hashes (8192)
-                    auto_t = int(bitcoin_data.average_attempts_to_target(_eff_w_hr * 2.5))
+                    # Target ~1 pseudoshare every 6.0s per worker to minimize PyPy RandomX L3-cache spikes, floored at min_hashes (8192)
+                    auto_t = int(bitcoin_data.average_attempts_to_target(_eff_w_hr * 6.0))
                     if auto_t < eff_pseudo:
                         eff_pseudo = auto_t
             except Exception:

@@ -1949,7 +1949,8 @@
       });
 
       await pollAllLiveEndpoints();
-      setInterval(pollAllLiveEndpoints, 3000);
+      setInterval(() => { if (!document.hidden) pollAllLiveEndpoints(); }, 3000);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) pollAllLiveEndpoints(); });
     });
   </script>
 </body>

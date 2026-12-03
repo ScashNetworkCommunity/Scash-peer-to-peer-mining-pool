@@ -740,16 +740,11 @@ try:
         sc_live, sc_60, sc_30m, has_sc_30m = _measure_sharechain_rates(_wb_ref, t_now)
         loc_live = max(xm_live, st_inst)
 
-        # Count live P2Pool peers + truly active miners (shares in last 15m) vs 24h PPLNS payout wallets
+        # Count live P2Pool peers + truly active miners (shares in last 30m) vs 24h PPLNS payout wallets
+        # Memoize the 5,760-share chain scan by (best_share_hash, 30s bucket) to avoid PyPy L3-cache churn!
         _p2p_peer_cnt = 0
         _recent_15m_scripts = set()
         _pplns_24h_scripts = set()
-        _don_sc_m = None
-        try:
-            from p2pool import data as _p2p_d_m
-            _don_sc_m = getattr(_p2p_d_m, 'DONATION_SCRIPT', None)
-        except Exception:
-            _don_sc_m = None
         try:
             _nd_m = getattr(_wb_ref, 'node', None)
             _p2pn_m = getattr(_nd_m, 'p2p_node', None)
@@ -757,16 +752,22 @@ try:
                 _p2p_peer_cnt = len(_p2pn_m.peers)
             _tr_m = getattr(_nd_m, 'tracker', None)
             _best_m = getattr(getattr(_nd_m, 'best_share_var', None), 'value', None)
-            if _best_m is not None and _tr_m is not None and _best_m in _tr_m.items:
+            _scan_cache = getattr(_sample_hashrate_rings, '_scan_cache', None)
+            _scan_key = (_best_m, int(t_now // 30.0))
+            if _scan_cache is not None and _scan_cache[0] == _scan_key:
+                _recent_15m_scripts = _scan_cache[1]
+                _pplns_24h_scripts = _scan_cache[2]
+            elif _best_m is not None and _tr_m is not None and _best_m in _tr_m.items:
                 _ch_m = int(_tr_m.get_height(_best_m))
                 _net_m = getattr(_nd_m, 'net', None)
                 _rl_m = int(getattr(_net_m, 'REAL_CHAIN_LENGTH', 5760))
                 for _shm in _tr_m.get_chain(_best_m, min(_ch_m, _rl_m)):
                     _scm = getattr(_shm, 'new_script', None)
-                    if _scm and _scm != _don_sc_m:
+                    if _scm:
                         _pplns_24h_scripts.add(_scm)
                         if (t_now - float(getattr(_shm, 'timestamp', 0) or 0)) <= 1800.0:
                             _recent_15m_scripts.add(_scm)
+                _sample_hashrate_rings._scan_cache = (_scan_key, _recent_15m_scripts, _pplns_24h_scripts)
         except Exception:
             pass
 
@@ -2229,7 +2230,6 @@ try:
 
         try:
             from p2pool import data as _p2p_data
-            _don_script = getattr(_p2p_data, 'DONATION_SCRIPT', None)
             _node = getattr(_wb_ref, 'node', None)
             _tracker = getattr(_node, 'tracker', None)
             _net = getattr(_node, 'net', None)
@@ -2284,7 +2284,7 @@ try:
                 _solved_ts = []
                 for _sh in _tracker.get_chain(_best, _scan_n):
                     _sc = getattr(_sh, 'new_script', None)
-                    if _sc and _sc != _don_script:
+                    if _sc:
                         _scripts.add(_sc)
                     try:
                         if getattr(_sh, 'pow_hash', None) is not None and getattr(_sh, 'header', None) is not None:
@@ -2296,7 +2296,7 @@ try:
                     try:
                         _exp = _p2p_data.get_expected_payouts(_tracker, _best, 2**256 - 1, 5000000000, _net) or {}
                         for _ek in _exp.keys():
-                            if _ek and _ek != _don_script:
+                            if _ek and int(_exp.get(_ek) or 0) > 0:
                                 _scripts.add(_ek)
                     except Exception:
                         pass

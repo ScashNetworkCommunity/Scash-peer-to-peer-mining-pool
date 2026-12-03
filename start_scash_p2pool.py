@@ -982,24 +982,48 @@ def find_scashd_binary(custom_bin=None):
     return None
 
 
-def _lower_win32_process_priority(proc_obj):
-    """Lowers background node/P2Pool processes to BELOW_NORMAL_PRIORITY_CLASS on Windows after sync so XMRig gets 100% physical-core priority."""
-    if platform.system() != "Windows" or proc_obj is None:
+def _deprioritize_background_process(proc_obj, pin_bg_cores=True):
+    """Lowers background node/P2Pool priority and pins to trailing logical threads on 6+ thread CPUs so XMRig L3 scratchpads stay hot."""
+    if proc_obj is None:
+        return
+    pid = getattr(proc_obj, "pid", None)
+    if not pid:
         return
     try:
-        pid = getattr(proc_obj, "pid", None)
-        if not pid:
-            return
-        PROCESS_SET_INFORMATION = 0x0200
-        BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
-        h_proc = ctypes.windll.kernel32.OpenProcess(PROCESS_SET_INFORMATION, False, int(pid))
-        if h_proc:
-            try:
-                ctypes.windll.kernel32.SetPriorityClass(h_proc, BELOW_NORMAL_PRIORITY_CLASS)
-            finally:
-                ctypes.windll.kernel32.CloseHandle(h_proc)
+        import multiprocessing
+        ncpu = int(multiprocessing.cpu_count() or 0)
     except Exception:
-        pass
+        ncpu = 0
+    if platform.system() == "Windows":
+        try:
+            PROCESS_SET_INFORMATION = 0x0200
+            BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
+            h_proc = ctypes.windll.kernel32.OpenProcess(PROCESS_SET_INFORMATION, False, int(pid))
+            if h_proc:
+                try:
+                    ctypes.windll.kernel32.SetPriorityClass(h_proc, BELOW_NORMAL_PRIORITY_CLASS)
+                    if pin_bg_cores and ncpu >= 6 and ncpu <= 64:
+                        mask = (1 << (ncpu - 1)) | (1 << (ncpu - 2))
+                        ctypes.windll.kernel32.SetProcessAffinityMask(h_proc, ctypes.c_size_t(mask))
+                finally:
+                    ctypes.windll.kernel32.CloseHandle(h_proc)
+        except Exception:
+            pass
+    else:
+        try:
+            if hasattr(os, "setpriority") and hasattr(os, "PRIO_PROCESS"):
+                os.setpriority(os.PRIO_PROCESS, int(pid), 10)
+        except Exception:
+            pass
+        try:
+            if pin_bg_cores and ncpu >= 6 and hasattr(os, "sched_setaffinity"):
+                os.sched_setaffinity(int(pid), set([ncpu - 2, ncpu - 1]))
+        except Exception:
+            pass
+
+
+def _lower_win32_process_priority(proc_obj):
+    _deprioritize_background_process(proc_obj, pin_bg_cores=True)
 
 
 def ensure_windows_p2p_firewall_rule(p2p_port=8344):
@@ -1068,6 +1092,7 @@ def start_bundled_scashd(scashd_bin, datadir, rpc_port=8342, p2p_port=None):
         "-rpcbind=127.0.0.1",
         "-rpcallowip=127.0.0.1",
         "-port=%d" % eff_p2p,
+        "-par=1",
     ]
     # Pass -bind=0.0.0.0:<eff_p2p> ONLY when scash.conf does not already set bind=
     # (prevents Core 30.4.0 from auto-binding 127.0.0.1:(port+1)=8344 for Tor onion
@@ -1625,6 +1650,9 @@ def main():
     else:
         print("[2/3] Local Scash node is already synced at block #%d!" % int((init_bc or {}).get("blocks", 0)))
 
+    if spawned_proc[0] is not None:
+        _deprioritize_background_process(spawned_proc[0], pin_bg_cores=True)
+
     ctrl._load_saved_wallet()
     # Internal fallback address ONLY for run_p2pool.py's required -a flag if user hasn't saved their own wallet yet
     node_fallback_wallet = ctrl.wallet
@@ -1747,6 +1775,7 @@ def main():
 
     p2pool_proc[0] = subprocess.Popen(p2pool_cmd, **p2p_kwargs)
     assign_popen_to_win32_job(p2pool_proc[0])
+    _deprioritize_background_process(p2pool_proc[0], pin_bg_cores=True)
 
     try:
         while p2pool_proc[0].poll() is None:
