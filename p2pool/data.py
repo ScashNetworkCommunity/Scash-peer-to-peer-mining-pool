@@ -63,7 +63,7 @@ def is_segwit_activated(version, net):
     segwit_activation_version = getattr(net, 'SEGWIT_ACTIVATION_VERSION', 0)
     return version >= segwit_activation_version and segwit_activation_version > 0
 
-DONATION_SCRIPT = '0014c2cee763fa09c5a1dd1b2153a61f66cdc61ea943'.decode('hex')  # legacy sharechain consensus script (0% fee in v0.4.1)
+DONATION_SCRIPT = '0014c2cee763fa09c5a1dd1b2153a61f66cdc61ea943'.decode('hex')  # legacy sharechain consensus script (0% fee in v0.4.2)
 
 class BaseShare(object):
     VERSION = 0
@@ -941,7 +941,7 @@ if 'OkayTracker' in globals() and hasattr(OkayTracker, 'think'):
     OkayTracker._scash_orig_think = _orig_scash_okay_think
     def _scash_safe_okay_think(self, *args, **kwargs):
         try:
-            return _orig_scash_okay_think(self, *args, **kwargs)
+            _res = _orig_scash_okay_think(self, *args, **kwargs)
         except KeyError:
             # Prune any dangling hash references in self.reverse / verified.reverse not present in self.items
             try:
@@ -960,7 +960,29 @@ if 'OkayTracker' in globals() and hasattr(OkayTracker, 'think'):
                 _scash_flush_tracker_caches(self)
             except Exception:
                 pass
-            return _orig_scash_okay_think(self, *args, **kwargs)
+            _res = _orig_scash_okay_think(self, *args, **kwargs)
+        try:
+            if isinstance(_res, tuple) and len(_res) == 4:
+                _best_h, _des_h, _dec_h, _bad_p = _res
+                _it2 = getattr(self, 'items', {})
+                if _best_h is not None and _best_h not in _it2:
+                    _fb_best = None
+                    for _entry in reversed(_dec_h or []):
+                        _cand_h = _entry[1] if isinstance(_entry, tuple) and len(_entry) >= 2 else None
+                        if _cand_h is not None and _cand_h in _it2:
+                            _fb_best = _cand_h
+                            break
+                    if _fb_best is None:
+                        _vh = getattr(getattr(self, 'verified', None), 'heads', None)
+                        if _vh:
+                            for _cand_h in list(_vh):
+                                if _cand_h in _it2:
+                                    _fb_best = _cand_h
+                                    break
+                    return (_fb_best, _des_h, _dec_h, _bad_p)
+        except Exception:
+            pass
+        return _res
     OkayTracker.think = _scash_safe_okay_think
 
 if 'get_stale_counts' in globals():

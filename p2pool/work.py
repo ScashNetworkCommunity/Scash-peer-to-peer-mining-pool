@@ -558,3 +558,32 @@ if 'WorkerBridge' in globals() and hasattr(WorkerBridge, 'get_stale_counts'):
         return _res
     WorkerBridge._scash_orig_gsc = _orig_scash_gsc
     WorkerBridge.get_stale_counts = _scash_safe_get_stale_counts
+
+if 'WorkerBridge' in globals() and hasattr(WorkerBridge, 'get_work'):
+    _orig_scash_wb_get_work = getattr(WorkerBridge, '_scash_orig_get_work', WorkerBridge.get_work)
+    WorkerBridge._scash_orig_get_work = _orig_scash_wb_get_work
+    def _scash_safe_wb_get_work(self, *args, **kwargs):
+        try:
+            _nd = getattr(self, 'node', None)
+            _tr = getattr(_nd, 'tracker', None)
+            _bsv = getattr(_nd, 'best_share_var', None)
+            if _tr is not None and _bsv is not None:
+                _bv = _bsv.value
+                if _bv is not None and _bv not in _tr.items:
+                    try:
+                        _nd.set_best_share()
+                    except Exception:
+                        pass
+                    if _bsv.value is not None and _bsv.value not in _tr.items:
+                        _vh = getattr(getattr(_tr, 'verified', None), 'heads', None) or getattr(_tr, 'heads', None)
+                        _pick = None
+                        if _vh:
+                            for _ch in list(_vh):
+                                if _ch in _tr.items:
+                                    _pick = _ch
+                                    break
+                        _bsv.set(_pick)
+        except Exception:
+            pass
+        return _orig_scash_wb_get_work(self, *args, **kwargs)
+    WorkerBridge.get_work = _scash_safe_wb_get_work

@@ -395,7 +395,66 @@ try:
                     _scash_pn_data._SCASH_ACTIVE_NODES.add(self)
             except Exception:
                 pass
-            return _orig_scash_node_start(self, *args, **kwargs)
+            _res = _orig_scash_node_start(self, *args, **kwargs)
+            try:
+                if not getattr(self, '_scash_watchdog_started', False):
+                    self._scash_watchdog_started = True
+                    from twisted.internet import reactor as _wd_reactor
+                    _wd_state = {'tick': 0}
+
+                    def _scash_watchdog_tick():
+                        try:
+                            _wd_state['tick'] += 1
+                            # A) Every 20s: poll scashd RPC tip so a stalled P2P block notification NEVER leaves miners on a stale block
+                            _bd = getattr(self, 'bitcoind', None)
+                            _bw = getattr(self, 'bitcoind_work', None)
+                            _fac = getattr(self, 'factory', None)
+                            if _bd is not None and _bw is not None and _fac is not None and hasattr(_bd, 'rpc_getbestblockhash'):
+                                _d_tip = _bd.rpc_getbestblockhash()
+                                def _on_live_tip(_hex_h):
+                                    try:
+                                        if not _hex_h:
+                                            return
+                                        _live_int = int(str(_hex_h).strip(), 16)
+                                        _cur_work = _bw.value if hasattr(_bw, 'value') else None
+                                        _cur_prev = _cur_work.get('previous_block') if isinstance(_cur_work, dict) else None
+                                        if _cur_prev is not None and _live_int != _cur_prev:
+                                            if hasattr(_fac, 'new_block'):
+                                                _fac.new_block.happened(_live_int)
+                                    except Exception:
+                                        pass
+                                if hasattr(_d_tip, 'addCallback'):
+                                    _d_tip.addCallback(_on_live_tip)
+                                    _d_tip.addErrback(lambda _f: None)
+
+                            # B) Every 40s (every 2nd tick): re-announce current best share tip to connected peers so forks auto-heal without restarts
+                            if (_wd_state['tick'] % 2) == 0:
+                                _p2pn = getattr(self, 'p2p_node', None)
+                                _tr = getattr(self, 'tracker', None)
+                                _bsv = getattr(self, 'best_share_var', None)
+                                if _p2pn is not None and _tr is not None and _bsv is not None:
+                                    _bh = _bsv.value
+                                    _peers = getattr(_p2pn, 'peers', None) or {}
+                                    if _bh is not None and _bh in _tr.items and _peers:
+                                        _tip_sh = _tr.items[_bh]
+                                        _wrapped_tip = [_tip_sh.as_share()]
+                                        for _pr in list(_peers.values()):
+                                            try:
+                                                if getattr(_tip_sh, 'peer_addr', None) != getattr(_pr, 'addr', None):
+                                                    _pr.send_shares(shares=_wrapped_tip)
+                                            except Exception:
+                                                pass
+                        except Exception:
+                            pass
+                        try:
+                            _wd_reactor.callLater(20.0, _scash_watchdog_tick)
+                        except Exception:
+                            pass
+
+                    _wd_reactor.callLater(20.0, _scash_watchdog_tick)
+            except Exception:
+                pass
+            return _res
         Node.start = _scash_wrapped_node_start
     if 'Node' in globals() and hasattr(Node, 'clean_tracker'):
         _orig_scash_clean_tr = getattr(Node, '_scash_orig_clean_tracker', Node.clean_tracker)
