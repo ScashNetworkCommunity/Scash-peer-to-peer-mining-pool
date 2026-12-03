@@ -397,5 +397,22 @@ try:
                 pass
             return _orig_scash_node_start(self, *args, **kwargs)
         Node.start = _scash_wrapped_node_start
+    if 'Node' in globals() and hasattr(Node, 'clean_tracker'):
+        _orig_scash_clean_tr = getattr(Node, '_scash_orig_clean_tracker', Node.clean_tracker)
+        Node._scash_orig_clean_tracker = _orig_scash_clean_tr
+        def _scash_safe_clean_tracker(self, *args, **kwargs):
+            try:
+                _tr = getattr(self, 'tracker', None)
+                if _tr is not None and hasattr(_tr, 'tails') and isinstance(_tr.tails, dict):
+                    for _tk in list(_tr.tails.keys()):
+                        if not _tr.tails.get(_tk):
+                            _tr.tails.pop(_tk, None)
+            except Exception:
+                pass
+            try:
+                return _orig_scash_clean_tr(self, *args, **kwargs)
+            except ValueError:
+                return None
+        Node.clean_tracker = _scash_safe_clean_tracker
 except Exception:
     pass

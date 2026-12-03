@@ -304,7 +304,7 @@ class StratumRPCMiningProvider(object):
                     pack.IntType(32).pack(bits_int) +
                     pack.IntType(32).pack(nv)
                 )
-                rxh_try, rxcm_try = scash_randomx.calculate_rx_hash_and_cm_uint256(hdr_try)
+                rxh_try, rxcm_try = scash_randomx.calculate_rx_hash_and_cm_uint256(hdr_try, persist=False)
                 if rxcm_try < best_pair[3]:
                     best_pair = (tv, nv, rxh_try, rxcm_try)
                 if rxcm_try <= eff_target:
@@ -348,13 +348,13 @@ class StratumRPCMiningProvider(object):
             return False, "Invalid nonce length"
 
         cand_a = header_80_base[:76] + raw_nonce
-        rx_hash_a, rx_cm_a = scash_randomx.calculate_rx_hash_and_cm_uint256(cand_a)
+        rx_hash_a, rx_cm_a = scash_randomx.calculate_rx_hash_and_cm_uint256(cand_a, persist=False)
         if rx_cm_a <= eff_target:
             nonce_int = pack.IntType(32).unpack(raw_nonce)
             rx_hash_int = rx_hash_a
         else:
             cand_b = header_80_base[:76] + raw_nonce[::-1]
-            rx_hash_b, rx_cm_b = scash_randomx.calculate_rx_hash_and_cm_uint256(cand_b)
+            rx_hash_b, rx_cm_b = scash_randomx.calculate_rx_hash_and_cm_uint256(cand_b, persist=False)
             if rx_cm_b <= eff_target:
                 nonce_int = pack.IntType(32).unpack(raw_nonce[::-1])
                 rx_hash_int = rx_hash_b

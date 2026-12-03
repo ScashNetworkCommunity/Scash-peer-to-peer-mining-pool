@@ -672,7 +672,7 @@ try:
                     if _lb >= 2:
                         live_hs = float(_p2p_d2.get_pool_attempts_per_second(_tracker, _best, _lb))
                     # Measure contiguous active window (up to 60 shares, stopping at any >300s power-outage gap)
-                    if _tip_age <= 300.0:
+                    if _tip_age <= 900.0:
                         _act_n = 1
                         _cur_h = _best
                         _prev_t = float(_s_tip.timestamp)
@@ -681,7 +681,7 @@ try:
                             if _par_h not in _tracker.items:
                                 break
                             _par_t = float(_tracker.items[_par_h].timestamp)
-                            if (_prev_t - _par_t) > 300.0:
+                            if (_prev_t - _par_t) > 900.0:
                                 break
                             _act_n += 1
                             _cur_h = _par_h
@@ -691,7 +691,7 @@ try:
                             # Always adopt the post-gap contiguous window (reflects BOTH increases and miner drops!)
                             live_hs = _act_hr
                             sc_60s_hs = _act_hr
-                    elif _tip_age > 300.0:
+                    elif _tip_age > 900.0:
                         live_hs = 0.0
                     # Strict 30-minute (1800s) sharechain window: only count shares actually mined in the last 30m!
                     if _tip_age <= 1800.0:
@@ -765,7 +765,7 @@ try:
                     _scm = getattr(_shm, 'new_script', None)
                     if _scm and _scm != _don_sc_m:
                         _pplns_24h_scripts.add(_scm)
-                        if (t_now - float(getattr(_shm, 'timestamp', 0) or 0)) <= 900.0:
+                        if (t_now - float(getattr(_shm, 'timestamp', 0) or 0)) <= 1800.0:
                             _recent_15m_scripts.add(_scm)
         except Exception:
             pass
@@ -2249,7 +2249,7 @@ try:
                             shares_ps = round(float(_lb - 1) / _dt, 4)
                             # If actively mining right now (tip share < 300s old) after an earlier offline gap,
                             # measure the contiguous active window (no > 300s gap between shares, up to 60 shares)
-                            if (now_ts - float(_s_tip.timestamp)) <= 300.0:
+                            if (now_ts - float(_s_tip.timestamp)) <= 900.0:
                                 _act_n = 1
                                 _cur_h = _best
                                 _prev_t = float(_s_tip.timestamp)
@@ -2258,7 +2258,7 @@ try:
                                     if _par_h not in _tracker.items:
                                         break
                                     _par_t = float(_tracker.items[_par_h].timestamp)
-                                    if (_prev_t - _par_t) > 300.0:
+                                    if (_prev_t - _par_t) > 900.0:
                                         break
                                     _act_n += 1
                                     _cur_h = _par_h

@@ -21,8 +21,8 @@ MAINNET_EPOCH_DURATION = 7 * 24 * 60 * 60  # 604,800 seconds
 RANDOMX_FLAG_JIT = 8
 _POW_CACHE_MAGIC = b"SCRXPW01"
 _POW_CACHE_REC_LEN = 96  # 32B sha256(header_112) + 32B rx_hash + 32B rx_cm
-_POW_MEMO_MAX = 16384
-_POW_DISK_COMPACT_AT = 24576
+_POW_MEMO_MAX = 32768
+_POW_DISK_COMPACT_AT = 49152
 
 _rx_lock = threading.Lock()
 _rx_lib = None
@@ -109,7 +109,7 @@ def _append_disk_pow_cache(k32, rh32, rc32):
             _rx_disk_records = 1
             return
         if _rx_disk_records >= _POW_DISK_COMPACT_AT:
-            keep_keys = _rx_memo_order[-12288:]
+            keep_keys = _rx_memo_order[-24576:]
             tmp_p = cpath + '.tmp'
             chunks = [_POW_CACHE_MAGIC]
             for kk in keep_keys:
@@ -297,7 +297,7 @@ def _unpack_uint256_le(raw_32):
     return int(rev_hex, 16)
 
 
-def calculate_scash_hash_and_cm_bytes(header_bytes):
+def calculate_scash_hash_and_cm_bytes(header_bytes, persist=True):
     header_112 = pack_header_for_randomx(header_bytes)
     k32 = hashlib.sha256(header_112).digest()
     ntime = struct.unpack('<I', header_112[68:72])[0]
@@ -315,12 +315,13 @@ def calculate_scash_hash_and_cm_bytes(header_bytes):
             lib.randomx_calculate_hash(vm, hdr_buf, 112, rx_hash)
             lib.randomx_calculate_commitment(hdr_buf, 112, rx_hash, rx_cm)
             res_pair = (rx_hash.raw, rx_cm.raw)
-            _rx_memo[k32] = res_pair
-            _rx_memo_order.append(k32)
-            if len(_rx_memo_order) > _POW_MEMO_MAX:
-                old_k = _rx_memo_order.pop(0)
-                _rx_memo.pop(old_k, None)
-            _append_disk_pow_cache(k32, res_pair[0], res_pair[1])
+            if persist:
+                _rx_memo[k32] = res_pair
+                _rx_memo_order.append(k32)
+                if len(_rx_memo_order) > _POW_MEMO_MAX:
+                    old_k = _rx_memo_order.pop(0)
+                    _rx_memo.pop(old_k, None)
+                _append_disk_pow_cache(k32, res_pair[0], res_pair[1])
             return res_pair
 
     if _rx_found_file_on_disk or os.environ.get('SCASH_REQUIRE_NATIVE_RANDOMX') == '1':
@@ -332,7 +333,7 @@ def calculate_scash_hash_and_cm_bytes(header_bytes):
 
     rx_hash_fb = hashlib.sha256(header_112).digest()
     rx_cm_fb = hashlib.sha256(header_112 + rx_hash_fb).digest()
-    if os.environ.get('SCASH_POW_CACHE_ALLOW_TEST') == '1':
+    if persist and os.environ.get('SCASH_POW_CACHE_ALLOW_TEST') == '1':
         with _rx_lock:
             _rx_memo[k32] = (rx_hash_fb, rx_cm_fb)
             _rx_memo_order.append(k32)
@@ -340,8 +341,8 @@ def calculate_scash_hash_and_cm_bytes(header_bytes):
     return rx_hash_fb, rx_cm_fb
 
 
-def calculate_rx_hash_and_cm_uint256(header_bytes):
-    rx_hash_raw, rx_cm_raw = calculate_scash_hash_and_cm_bytes(header_bytes)
+def calculate_rx_hash_and_cm_uint256(header_bytes, persist=True):
+    rx_hash_raw, rx_cm_raw = calculate_scash_hash_and_cm_bytes(header_bytes, persist=persist)
     return _unpack_uint256_le(rx_hash_raw), _unpack_uint256_le(rx_cm_raw)
 
 
