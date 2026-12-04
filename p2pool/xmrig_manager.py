@@ -515,7 +515,7 @@ class LocalMinerController(object):
 
         kwargs = {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "cwd": bin_dir}
         if platform.system() == "Windows":
-            kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW (XMRig worker threads default to friendly priority so P2Pool reactor never lags)
+            kwargs["creationflags"] = 0x08000000 | 0x00000020  # CREATE_NO_WINDOW | NORMAL_PRIORITY_CLASS (never inherit BELOW_NORMAL from PyPy!)
         _enable_os_hugepages_privilege(self.large_pages)
         repaired_wr0 = _repair_stale_windows_winring0_service(bin_dir)
         try:

@@ -1775,7 +1775,10 @@ def main():
 
     p2pool_proc[0] = subprocess.Popen(p2pool_cmd, **p2p_kwargs)
     assign_popen_to_win32_job(p2pool_proc[0])
-    _deprioritize_background_process(p2pool_proc[0], pin_bg_cores=True)
+    # Never restrict p2pool_proc[0] CPU affinity (child xmrigMiner inherits parent affinity mask!)
+    # On Windows, xmrig_manager explicitly passes NORMAL_PRIORITY_CLASS so XMRig overrides BELOW_NORMAL cleanly.
+    if platform.system() == "Windows":
+        _deprioritize_background_process(p2pool_proc[0], pin_bg_cores=False)
 
     try:
         while p2pool_proc[0].poll() is None:
